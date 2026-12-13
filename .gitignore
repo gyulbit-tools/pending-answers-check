@@ -1,0 +1,21 @@
+# Node
+node_modules/
+
+# Local copies of the tables you point the checker at
+pending-answers.md
+pending-answers-closed.md
+/.review/
+*.bak
+*.orig
+*~
+
+# Temporary entry-point test fixtures
+/.junction-test-*/
+/.symlink-test-*/
+
+# OS and editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

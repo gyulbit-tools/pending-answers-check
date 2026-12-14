@@ -109,7 +109,9 @@ If an `open` row is older than `--stale-days`, a warning line such as `PENDING_S
 
 On failure each problem is one line, `PENDING_ERROR <CODE> file=<open|closed|args|none> line=<n> <detail>` (`args` for a bad argument, `none` for an unexpected exception), followed by a summary whose counts are `unknown` and a line `PENDING_OPEN_SUMMARY open=unknown`. A caller should treat `unknown` as "do not trust the count", never as zero.
 
-Each input must resolve to a regular file; other file types are reported as `FILE_UNREADABLE`. The inputs must refer to different files; `SAME_INPUT` reports identical file identities or normalized or real paths. By default, argument errors omit supplied values, file read errors hide path details, and invalid ID, date and status diagnostics omit the offending values. Check logs for personal information before sharing them, including question text.
+The checker compares file identities and normalized or real paths before checking file types. If both inputs refer to the same file, it reports only `SAME_INPUT`. Otherwise each input must resolve to a regular file. Pipes (for example, via `/dev/stdin`) and process substitutions such as `<(cmd)` are rejected with `FILE_UNREADABLE`. Write the output to a temporary file and pass its path. A problem with one input, including a failure to close it after reading, is reported as that input's `FILE_UNREADABLE` and does not hide the other input's diagnostics.
+
+By default, argument errors omit supplied values, file read errors hide path details, and invalid ID, date and status diagnostics omit the offending values. Check logs for personal information before sharing them, including question text.
 
 Error codes: `FILE_UNREADABLE`, `UTF8_INVALID`, `BOM`, `FENCE`, `HEADER_MISSING`, `HEADER`, `SEPARATOR`, `OUTSIDE_ROW`, `ROW_FORMAT`, `CELL_COUNT`, `ID_FORMAT`, `ID_DUPLICATE`, `TIME_FORMAT`, `EMPTY_QUESTION`, `EMPTY_RECOMMEND`, `EMPTY_REF`, `STATUS_VALUE`, `PLACEMENT`, `ANSWER_BEFORE_ASK`, `ANSWER_MISSING`, `ANSWERED_AT_MISSING`, `OPEN_HAS_ANSWER`, `OPEN_HAS_ANSWERED_AT`, `SUPERSEDE_SELF`, `SUPERSEDE_MISSING`, `SUPERSEDE_CYCLE`, `SAME_INPUT`, `ARGS`, `EXCEPTION`.
 
@@ -138,7 +140,7 @@ Use `errors.length === 0` before relying on the totals. The CLI prints `unknown`
 node tests/run-tests.mjs
 ```
 
-The runner writes fixture tables to a temporary folder and compares the CLI's complete stdout, stderr, and exit code and the module's complete return value against fixture expectations. It uses the physical temporary directory path. The link case creates a temporary fixture beside the tool, then runs a copy through a directory junction on Windows or a directory symlink on POSIX. The case removes the link and its fixture on completion. The runner exits 0 when every case passes.
+The runner writes fixture tables to a temporary folder and compares the CLI's complete stdout, stderr, and exit code and the module's complete return value against fixture expectations. It uses the physical temporary directory path. The link case creates a temporary fixture beside the tool, then runs a copy through a directory junction on Windows or a directory symlink on POSIX. The case removes the link and its fixture on completion. Platform-dependent cases (the POSIX FIFO case, which needs `mkfifo`, and the `O_NONBLOCK` flag case, which needs that constant) are listed as `SKIP` lines and counted in the `skip=` field of the last line where the platform lacks them (the FIFO case is also skipped on a non-Windows host where `mkfifo` is not installed; any other `mkfifo` error, signal, or non-zero status fails the case). Skipped cases do not change the exit code: the runner exits 0 when no case fails and 1 otherwise.
 
 ## Limits
 

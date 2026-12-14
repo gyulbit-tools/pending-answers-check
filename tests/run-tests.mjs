@@ -356,10 +356,11 @@ fixture('read failure does not hide a confirmed supersede cycle',
   ));
 
 const failures = [];
+const skips = [];
 let pass = 0;
 
-function run(args, entry = TOOL, nodeArgs = []) {
-  const r = spawnSync(process.execPath, [...nodeArgs, entry, ...args], { encoding: 'utf8', cwd: tmp });
+function run(args, entry = TOOL, nodeArgs = [], timeout) {
+  const r = spawnSync(process.execPath, [...nodeArgs, entry, ...args], { encoding: 'utf8', cwd: tmp, timeout });
   assert.ifError(r.error);
   assert.equal(r.signal, null);
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
@@ -730,13 +731,79 @@ checks.push(['r2: distinct case-sensitive file identities stay distinct', () => 
 checks.push(['CLI rejects a directory in either input slot without exposing its path', () => {
   const dir = fs.mkdtempSync(path.join(tmp, 'not-a-table-'));
   const file = path.join(tmp, 'regular-table.md');
+  const preload = path.join(tmp, 'directory-open.cjs');
   fs.writeFileSync(file, EMPTY);
+  fs.writeFileSync(preload, [
+    'const fs = require("node:fs");',
+    `const directory = ${JSON.stringify(dir)};`,
+    'const open = fs.openSync;',
+    'fs.openSync = (file, ...args) => {',
+    '  if (file === directory) process.exit(99);',
+    '  return open(file, ...args);',
+    '};',
+  ].join('\n'));
   for (const [open, closed, which] of [[dir, file, 'open'], [file, dir, 'closed']]) {
     const args = ['--open', open, '--closed', closed];
-    assert.deepEqual(run(args), failed(problem('FILE_UNREADABLE', which, 0, 'cannot read the file')));
-    assert.deepEqual(run([...args, '--verbose']), failed(problem('FILE_UNREADABLE', which, 0, 'input is not a regular file')));
+    const nodeArgs = ['--require', preload];
+    assert.deepEqual(run(args, TOOL, nodeArgs), failed(problem('FILE_UNREADABLE', which, 0, 'cannot read the file')),
+      'the directory must be rejected without calling openSync');
+    assert.deepEqual(run([...args, '--verbose'], TOOL, nodeArgs), failed(problem('FILE_UNREADABLE', which, 0, 'input is not a regular file')));
   }
+  assert.deepEqual(run(['--open', dir, '--closed', dir], TOOL, ['--require', preload]),
+    failed(problem('SAME_INPUT', 'args', 0, 'open and closed inputs refer to the same file')));
 }]);
+// The test frame skips a case before it runs, so the missing tool is probed once here.
+// Only ENOENT counts as missing. Any other error, signal, or status stays a failure inside the case.
+const mkfifoMissing = process.platform !== 'win32'
+  && spawnSync('mkfifo', [path.join(tmp, 'probe.fifo')], { encoding: 'utf8', timeout: 5000 }).error?.code === 'ENOENT';
+checks.push(['CLI rejects a POSIX FIFO without blocking', () => {
+  const fifo = path.join(tmp, 'input.fifo');
+  const file = path.join(tmp, 'fifo-table.md');
+  const closed = path.join(tmp, 'fifo-closed.md');
+  const preload = path.join(tmp, 'fifo-open.cjs');
+  const created = spawnSync('mkfifo', [fifo], { encoding: 'utf8', timeout: 5000 });
+  assert.ifError(created.error);
+  assert.equal(created.status, 0, created.stderr);
+  fs.writeFileSync(file, EMPTY);
+  fs.writeFileSync(closed, EMPTY);
+  fs.writeFileSync(preload, [
+    'const fs = require("node:fs");',
+    `const fifo = ${JSON.stringify(fifo)}, regular = ${JSON.stringify(file)};`,
+    'const open = fs.openSync;',
+    'fs.openSync = (file, ...args) => {',
+    '  if (file === fifo) process.exit(99);',
+    '  return open(file === regular ? fifo : file, ...args);',
+    '};',
+  ].join('\n'));
+  const expected = failed(problem('FILE_UNREADABLE', 'open', 0, 'input is not a regular file'));
+  const nodeArgs = ['--require', preload];
+  assert.deepEqual(run(['--open', fifo, '--closed', closed, '--verbose'], TOOL, nodeArgs, 5000), expected,
+    'a FIFO must be rejected before openSync');
+  if (fs.constants.O_NONBLOCK !== undefined) {
+    // Simulate the checked regular path turning into the FIFO at open time.
+    assert.deepEqual(run(['--open', file, '--closed', closed, '--verbose'], TOOL, nodeArgs, 5000), expected);
+  }
+}, process.platform === 'win32' || mkfifoMissing ? 'requires POSIX mkfifo' : undefined]);
+checks.push(['CLI passes O_NONBLOCK to openSync', () => {
+  const file = path.join(tmp, 'nonblock-table.md');
+  const closed = path.join(tmp, 'nonblock-closed.md');
+  const preload = path.join(tmp, 'nonblock-open.cjs');
+  fs.writeFileSync(file, EMPTY);
+  fs.writeFileSync(closed, EMPTY);
+  fs.writeFileSync(preload, [
+    'const fs = require("node:fs");',
+    `const target = ${JSON.stringify(file)};`,
+    'const open = fs.openSync;',
+    'let flags;',
+    'fs.openSync = (file, ...args) => { if (file === target) flags = args[0]; return open(file, ...args); };',
+    'process.on("exit", () => {',
+    '  const bit = fs.constants.O_NONBLOCK;',
+    '  if ((flags & bit) !== bit) process.exitCode = 98;',
+    '});',
+  ].join('\n'));
+  assert.deepEqual(run(['--open', file, '--closed', closed], TOOL, ['--require', preload]), clean(),
+    'openSync must receive the O_NONBLOCK bit');
+}, fs.constants.O_NONBLOCK === undefined ? 'O_NONBLOCK unavailable' : undefined]);
 checks.push(['CLI verifies the opened input and closes it on rejection', () => {
   const file = path.join(tmp, 'descriptor-check.md');
   const closed = path.join(tmp, 'descriptor-closed.md');
@@ -757,6 +824,62 @@ checks.push(['CLI verifies the opened input and closes it on rejection', () => {
   assert.deepEqual(run(['--open', file, '--closed', closed, '--verbose'], TOOL, ['--require', preload]),
     failed(problem('FILE_UNREADABLE', 'open', 0, 'input is not a regular file')));
 }]);
+checks.push(['CLI preserves a read error when closeSync also fails', () => {
+  const file = path.join(tmp, 'read-and-close.md');
+  const closed = fs.mkdtempSync(path.join(tmp, 'read-and-close-directory-'));
+  fs.writeFileSync(file, EMPTY);
+  const preload = closeFailurePreload(file, true);
+  const args = ['--open', file, '--closed', closed, '--verbose'];
+  assert.deepEqual(run(args, TOOL, ['--require', preload]), failed(
+    problem('FILE_UNREADABLE', 'open', 0, 'forced read failure'),
+    problem('FILE_UNREADABLE', 'closed', 0, 'input is not a regular file'),
+  ));
+}]);
+checks.push(['CLI reports a closeSync failure after a successful read as that input', () => {
+  const file = path.join(tmp, 'close-only.md');
+  const closed = path.join(tmp, 'close-only-closed.md');
+  fs.writeFileSync(file, EMPTY);
+  fs.writeFileSync(closed, EMPTY);
+  const preload = closeFailurePreload(file, false);
+  const args = ['--open', file, '--closed', closed];
+  assert.deepEqual(run(args, TOOL, ['--require', preload]),
+    failed(problem('FILE_UNREADABLE', 'open', 0, 'cannot read the file')));
+  assert.deepEqual(run([...args, '--verbose'], TOOL, ['--require', preload]),
+    failed(problem('FILE_UNREADABLE', 'open', 0, 'cannot close the file: forced close failure')));
+}]);
+checks.push(['CLI keeps the first input error when the second input fails to close', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'close-second-directory-'));
+  const file = path.join(tmp, 'close-second.md');
+  fs.writeFileSync(file, EMPTY);
+  const preload = closeFailurePreload(file, false);
+  assert.deepEqual(run(['--open', dir, '--closed', file, '--verbose'], TOOL, ['--require', preload]), failed(
+    problem('FILE_UNREADABLE', 'open', 0, 'input is not a regular file'),
+    problem('FILE_UNREADABLE', 'closed', 0, 'cannot close the file: forced close failure'),
+  ));
+}]);
+
+// The child exits 99 when the target descriptor is never closed, so skipping closeSync cannot pass.
+function closeFailurePreload(file, failRead) {
+  const preload = file + '.cjs';
+  fs.writeFileSync(preload, [
+    'const fs = require("node:fs");',
+    `const target = ${JSON.stringify(file)}, failRead = ${failRead};`,
+    'const { openSync, readFileSync, closeSync } = fs;',
+    'let candidate, didClose = false;',
+    'fs.openSync = (file, ...args) => { const fd = openSync(file, ...args); if (file === target) candidate = fd; return fd; };',
+    'fs.readFileSync = (file, ...args) => {',
+    '  if (file === candidate && failRead) throw new Error("forced read failure");',
+    '  return readFileSync(file, ...args);',
+    '};',
+    'fs.closeSync = fd => {',
+    '  closeSync(fd);',
+    '  if (fd === candidate) { candidate = undefined; didClose = true; throw new Error("forced close failure"); }',
+    '};',
+    'process.on("exit", () => { if (!didClose) process.exitCode = 99; });',
+  ].join('\n'));
+  return preload;
+}
+
 checks.push(['r2: hard links share a file identity', () => {
   const file = path.join(tmp, 'hardlink-source.md');
   const alias = path.join(tmp, 'hardlink-alias.md');
@@ -817,12 +940,16 @@ try {
   }
   check('default file names in the working directory', defaultFiles);
   check('unexpected exception has a complete failure response', unexpectedException);
-  for (const [name, verify] of checks) check(name, verify);
+  for (const [name, verify, skipReason] of checks) {
+    if (skipReason) skips.push(name + ' (' + skipReason + ')');
+    else check(name, verify);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 for (const failure of failures) console.log('FAIL ' + failure);
-const total = pass + failures.length;
-console.log('pass=' + pass + ' fail=' + failures.length + ' total=' + total);
+for (const skip of skips) console.log('SKIP ' + skip);
+const total = pass + failures.length + skips.length;
+console.log('pass=' + pass + ' fail=' + failures.length + ' skip=' + skips.length + ' total=' + total);
 process.exitCode = failures.length === 0 ? 0 : 1;

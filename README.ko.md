@@ -109,7 +109,9 @@ PENDING_OPEN_SUMMARY open=1 oldest=q-11111111-1111-4111-8111-111111111111 2026-1
 
 실패하면 문제마다 `PENDING_ERROR <코드> file=<open|closed|args|none> line=<번호> <설명>` 한 줄이 나오고(`args`는 잘못된 인자, `none`은 예상하지 못한 예외), 이어서 개수가 `unknown`인 요약 줄과 `PENDING_OPEN_SUMMARY open=unknown`이 나옵니다. 호출하는 쪽은 `unknown`을 0이 아니라 「개수를 믿지 말라」로 읽어야 합니다.
 
-각 입력은 일반 파일을 가리켜야 하며, 다른 파일 유형은 `FILE_UNREADABLE`로 보고합니다. 두 입력은 서로 다른 파일이어야 하며 파일 식별자, 정규화 경로나 실경로가 같으면 `SAME_INPUT`을 보고합니다. 기본적으로 인자 오류에서는 입력값을, 파일 읽기 오류에서는 경로 상세를, 잘못된 ID·날짜·상태 진단에서는 해당 값을 숨깁니다. 로그를 공유하기 전에 질문 본문을 포함해 개인정보가 있는지 확인하세요.
+파일 유형을 검사하기 전에 파일 식별자와 정규화 경로 또는 실경로를 비교합니다. 두 입력이 같은 파일을 가리키면 `SAME_INPUT`만 보고합니다. 그 외에는 각 입력이 일반 파일을 가리켜야 합니다. 파이프(예를 들어 `/dev/stdin`으로 넘긴 입력)와 `<(cmd)` 같은 프로세스 치환은 `FILE_UNREADABLE`로 거부합니다. 출력을 임시 파일에 저장한 뒤 그 경로를 넘기세요. 읽은 뒤 닫지 못한 경우를 포함해 입력 하나의 문제는 그 입력의 `FILE_UNREADABLE`로 보고하며, 다른 입력의 진단을 가리지 않습니다.
+
+기본적으로 인자 오류에서는 입력값을, 파일 읽기 오류에서는 경로 상세를, 잘못된 ID·날짜·상태 진단에서는 해당 값을 숨깁니다. 로그를 공유하기 전에 질문 본문을 포함해 개인정보가 있는지 확인하세요.
 
 오류 코드: `FILE_UNREADABLE`, `UTF8_INVALID`, `BOM`, `FENCE`, `HEADER_MISSING`, `HEADER`, `SEPARATOR`, `OUTSIDE_ROW`, `ROW_FORMAT`, `CELL_COUNT`, `ID_FORMAT`, `ID_DUPLICATE`, `TIME_FORMAT`, `EMPTY_QUESTION`, `EMPTY_RECOMMEND`, `EMPTY_REF`, `STATUS_VALUE`, `PLACEMENT`, `ANSWER_BEFORE_ASK`, `ANSWER_MISSING`, `ANSWERED_AT_MISSING`, `OPEN_HAS_ANSWER`, `OPEN_HAS_ANSWERED_AT`, `SUPERSEDE_SELF`, `SUPERSEDE_MISSING`, `SUPERSEDE_CYCLE`, `SAME_INPUT`, `ARGS`, `EXCEPTION`.
 
@@ -138,7 +140,7 @@ PENDING_OPEN_SUMMARY open=1 oldest=q-11111111-1111-4111-8111-111111111111 2026-1
 node tests/run-tests.mjs
 ```
 
-시험기는 임시 폴더에 표를 쓰고 실제 CLI의 stdout, stderr, 종료 코드 전체와 모듈 반환값 전체를 사례별 기대값과 비교합니다. 임시 폴더의 실경로를 사용합니다. 링크 사례는 도구 옆에 임시 시험 폴더를 만든 뒤 Windows에서는 디렉터리 정션, POSIX에서는 디렉터리 심볼릭 링크를 통해 사본을 실행합니다. 사례가 끝나면 링크와 그 시험 폴더를 지웁니다. 모든 사례가 통과하면 시험기는 0으로 끝납니다.
+시험기는 임시 폴더에 표를 쓰고 실제 CLI의 stdout, stderr, 종료 코드 전체와 모듈 반환값 전체를 사례별 기대값과 비교합니다. 임시 폴더의 실경로를 사용합니다. 링크 사례는 도구 옆에 임시 시험 폴더를 만든 뒤 Windows에서는 디렉터리 정션, POSIX에서는 디렉터리 심볼릭 링크를 통해 사본을 실행합니다. 사례가 끝나면 링크와 그 시험 폴더를 지웁니다. 플랫폼에 따라 달라지는 사례(`mkfifo`가 필요한 POSIX FIFO 사례와 그 상수가 필요한 `O_NONBLOCK` 플래그 사례)는 플랫폼에 그 기능이 없으면 `SKIP` 줄로 나오고 마지막 줄의 `skip=` 필드에 셉니다(FIFO 사례는 Windows가 아니어도 `mkfifo`가 설치돼 있지 않으면 건너뛰며, 그 밖의 `mkfifo` 오류·신호·비영 상태는 사례 실패입니다). 건너뛴 사례는 종료 코드를 바꾸지 않습니다. 실패한 사례가 없으면 시험기는 0, 있으면 1로 끝납니다.
 
 ## 한계
 

@@ -319,12 +319,27 @@ export function analyze(openInput, closedInput, options = {}) {
   return { errors, warnings, rows, counts };
 }
 
+// Returns the bytes of a regular file or a read-error record. Problems stay with this input and never throw.
 function readInput(file) {
+  let fd;
+  let input;
   try {
-    return fs.readFileSync(file);
+    // Reject non-files before opening, then validate the actual opened object.
+    if (!fs.statSync(file).isFile()) return { error: 'input is not a regular file' };
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    input = fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : { error: 'input is not a regular file' };
   } catch (error) {
-    return { error: String(error.message ?? error) };
+    input = { error: String(error.message ?? error) };
   }
+  if (fd !== undefined) {
+    try {
+      fs.closeSync(fd);
+    } catch (error) {
+      // A close failure after a successful read becomes this input's diagnostic; an earlier one is kept.
+      if (Buffer.isBuffer(input)) input = { error: 'cannot close the file: ' + String(error.message ?? error) };
+    }
+  }
+  return input;
 }
 
 const UNKNOWN_SUMMARY = 'rows=unknown open=unknown partial=unknown closed=unknown answered=unknown withdrawn=unknown superseded=unknown stale=unknown';

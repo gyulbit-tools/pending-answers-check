@@ -320,10 +320,17 @@ export function analyze(openInput, closedInput, options = {}) {
 }
 
 function readInput(file) {
+  let fd;
   try {
-    return fs.readFileSync(file);
+    // Reject non-files before opening, then validate the actual opened object.
+    if (!fs.statSync(file).isFile()) return { error: 'input is not a regular file' };
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    if (!fs.fstatSync(fd).isFile()) return { error: 'input is not a regular file' };
+    return fs.readFileSync(fd);
   } catch (error) {
     return { error: String(error.message ?? error) };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 

@@ -109,7 +109,7 @@ PENDING_OPEN_SUMMARY open=1 oldest=q-11111111-1111-4111-8111-111111111111 2026-1
 
 실패하면 문제마다 `PENDING_ERROR <코드> file=<open|closed|args|none> line=<번호> <설명>` 한 줄이 나오고(`args`는 잘못된 인자, `none`은 예상하지 못한 예외), 이어서 개수가 `unknown`인 요약 줄과 `PENDING_OPEN_SUMMARY open=unknown`이 나옵니다. 호출하는 쪽은 `unknown`을 0이 아니라 「개수를 믿지 말라」로 읽어야 합니다.
 
-두 입력은 서로 다른 파일이어야 하며 파일 식별자, 정규화 경로나 실경로가 같으면 `SAME_INPUT`을 보고합니다. 기본적으로 인자 오류에서는 입력값을, 파일 읽기 오류에서는 경로 상세를, 잘못된 ID·날짜·상태 진단에서는 해당 값을 숨깁니다. 로그를 공유하기 전에 질문 본문을 포함해 개인정보가 있는지 확인하세요.
+각 입력은 일반 파일을 가리켜야 하며, 다른 파일 유형은 `FILE_UNREADABLE`로 보고합니다. 두 입력은 서로 다른 파일이어야 하며 파일 식별자, 정규화 경로나 실경로가 같으면 `SAME_INPUT`을 보고합니다. 기본적으로 인자 오류에서는 입력값을, 파일 읽기 오류에서는 경로 상세를, 잘못된 ID·날짜·상태 진단에서는 해당 값을 숨깁니다. 로그를 공유하기 전에 질문 본문을 포함해 개인정보가 있는지 확인하세요.
 
 오류 코드: `FILE_UNREADABLE`, `UTF8_INVALID`, `BOM`, `FENCE`, `HEADER_MISSING`, `HEADER`, `SEPARATOR`, `OUTSIDE_ROW`, `ROW_FORMAT`, `CELL_COUNT`, `ID_FORMAT`, `ID_DUPLICATE`, `TIME_FORMAT`, `EMPTY_QUESTION`, `EMPTY_RECOMMEND`, `EMPTY_REF`, `STATUS_VALUE`, `PLACEMENT`, `ANSWER_BEFORE_ASK`, `ANSWER_MISSING`, `ANSWERED_AT_MISSING`, `OPEN_HAS_ANSWER`, `OPEN_HAS_ANSWERED_AT`, `SUPERSEDE_SELF`, `SUPERSEDE_MISSING`, `SUPERSEDE_CYCLE`, `SAME_INPUT`, `ARGS`, `EXCEPTION`.
 

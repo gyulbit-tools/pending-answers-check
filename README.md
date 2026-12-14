@@ -109,7 +109,7 @@ If an `open` row is older than `--stale-days`, a warning line such as `PENDING_S
 
 On failure each problem is one line, `PENDING_ERROR <CODE> file=<open|closed|args|none> line=<n> <detail>` (`args` for a bad argument, `none` for an unexpected exception), followed by a summary whose counts are `unknown` and a line `PENDING_OPEN_SUMMARY open=unknown`. A caller should treat `unknown` as "do not trust the count", never as zero.
 
-The inputs must refer to different files; `SAME_INPUT` reports identical file identities or normalized or real paths. By default, argument errors omit supplied values, file read errors hide path details, and invalid ID, date and status diagnostics omit the offending values. Check logs for personal information before sharing them, including question text.
+Each input must resolve to a regular file; other file types are reported as `FILE_UNREADABLE`. The inputs must refer to different files; `SAME_INPUT` reports identical file identities or normalized or real paths. By default, argument errors omit supplied values, file read errors hide path details, and invalid ID, date and status diagnostics omit the offending values. Check logs for personal information before sharing them, including question text.
 
 Error codes: `FILE_UNREADABLE`, `UTF8_INVALID`, `BOM`, `FENCE`, `HEADER_MISSING`, `HEADER`, `SEPARATOR`, `OUTSIDE_ROW`, `ROW_FORMAT`, `CELL_COUNT`, `ID_FORMAT`, `ID_DUPLICATE`, `TIME_FORMAT`, `EMPTY_QUESTION`, `EMPTY_RECOMMEND`, `EMPTY_REF`, `STATUS_VALUE`, `PLACEMENT`, `ANSWER_BEFORE_ASK`, `ANSWER_MISSING`, `ANSWERED_AT_MISSING`, `OPEN_HAS_ANSWER`, `OPEN_HAS_ANSWERED_AT`, `SUPERSEDE_SELF`, `SUPERSEDE_MISSING`, `SUPERSEDE_CYCLE`, `SAME_INPUT`, `ARGS`, `EXCEPTION`.
 

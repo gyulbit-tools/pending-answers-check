@@ -410,15 +410,17 @@ function unexpectedException() {
   fs.writeFileSync(preload, [
     'const fs = require("node:fs");',
     'const path = require("node:path");',
-    'const read = fs.readFileSync;',
-    'fs.readFileSync = (file, ...args) => {',
+    'const open = fs.openSync;',
+    'fs.openSync = (file, ...args) => {',
     '  if (typeof file === "string" && path.basename(file) === "throw-input.md") {',
     '    throw { get message() { throw "forced failure\\nsecond line"; } };',
     '  }',
-    '  return read(file, ...args);',
+    '  return open(file, ...args);',
     '};',
   ].join('\n'));
-  const args = ['--open', path.join(tmp, 'throw-input.md')];
+  const file = path.join(tmp, 'throw-input.md');
+  fs.writeFileSync(file, EMPTY);
+  const args = ['--open', file];
   assert.deepEqual(run(args, TOOL, ['--require', preload]),
     failed(problem('EXCEPTION', 'none', 0, 'unexpected exception')));
 }
@@ -709,16 +711,51 @@ checks.push(['r2: distinct case-sensitive file identities stay distinct', () => 
   const preload = path.join(tmp, 'case-identities.cjs');
   const lower = path.join(tmp, 'case-probe.md');
   const upper = path.join(tmp, 'CASE-PROBE.md');
+  const lowerData = path.join(tmp, 'lower-data.md');
+  const upperData = path.join(tmp, 'upper-data.md');
+  fs.writeFileSync(lowerData, EMPTY);
+  fs.writeFileSync(upperData, EMPTY);
   fs.writeFileSync(preload, [
     'const fs = require("node:fs");',
     `const lower = ${JSON.stringify(lower)}, upper = ${JSON.stringify(upper)};`,
-    `const table = Buffer.from(${JSON.stringify(EMPTY)});`,
-    'const stat = fs.statSync, read = fs.readFileSync, real = fs.realpathSync.native;',
-    'fs.statSync = (file, ...args) => file === lower ? { dev: 1n, ino: 1n } : file === upper ? { dev: 1n, ino: 2n } : stat(file, ...args);',
-    'fs.readFileSync = (file, ...args) => file === lower || file === upper ? table : read(file, ...args);',
+    `const lowerData = ${JSON.stringify(lowerData)}, upperData = ${JSON.stringify(upperData)};`,
+    'const stat = fs.statSync, open = fs.openSync, real = fs.realpathSync.native;',
+    'const actual = file => file === lower ? lowerData : file === upper ? upperData : file;',
+    'fs.statSync = (file, ...args) => stat(actual(file), ...args);',
+    'fs.openSync = (file, ...args) => open(actual(file), ...args);',
     'fs.realpathSync.native = (file, ...args) => file === lower || file === upper ? file : real(file, ...args);',
   ].join('\n'));
   assert.deepEqual(run(['--open', lower, '--closed', upper], TOOL, ['--require', preload]), clean());
+}]);
+checks.push(['CLI rejects a directory in either input slot without exposing its path', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'not-a-table-'));
+  const file = path.join(tmp, 'regular-table.md');
+  fs.writeFileSync(file, EMPTY);
+  for (const [open, closed, which] of [[dir, file, 'open'], [file, dir, 'closed']]) {
+    const args = ['--open', open, '--closed', closed];
+    assert.deepEqual(run(args), failed(problem('FILE_UNREADABLE', which, 0, 'cannot read the file')));
+    assert.deepEqual(run([...args, '--verbose']), failed(problem('FILE_UNREADABLE', which, 0, 'input is not a regular file')));
+  }
+}]);
+checks.push(['CLI verifies the opened input and closes it on rejection', () => {
+  const file = path.join(tmp, 'descriptor-check.md');
+  const closed = path.join(tmp, 'descriptor-closed.md');
+  const preload = path.join(tmp, 'descriptor-check.cjs');
+  fs.writeFileSync(file, EMPTY);
+  fs.writeFileSync(closed, EMPTY);
+  fs.writeFileSync(preload, [
+    'const fs = require("node:fs");',
+    `const target = ${JSON.stringify(file)};`,
+    'const { openSync, fstatSync, closeSync, readFileSync } = fs;',
+    'let candidate, didClose = false;',
+    'fs.openSync = (file, ...args) => { const fd = openSync(file, ...args); if (file === target) candidate = fd; return fd; };',
+    'fs.fstatSync = (fd, ...args) => fd === candidate ? { isFile: () => false } : fstatSync(fd, ...args);',
+    'fs.readFileSync = (file, ...args) => { if (file === candidate) throw new Error("unexpected read"); return readFileSync(file, ...args); };',
+    'fs.closeSync = fd => { if (fd === candidate) { didClose = true; candidate = undefined; } return closeSync(fd); };',
+    'process.on("exit", () => { if (!didClose) process.exitCode = 99; });',
+  ].join('\n'));
+  assert.deepEqual(run(['--open', file, '--closed', closed, '--verbose'], TOOL, ['--require', preload]),
+    failed(problem('FILE_UNREADABLE', 'open', 0, 'input is not a regular file')));
 }]);
 checks.push(['r2: hard links share a file identity', () => {
   const file = path.join(tmp, 'hardlink-source.md');

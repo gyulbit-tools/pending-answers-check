@@ -285,6 +285,13 @@ fixture('mixed ASCII and fullwidth pipes before header', beforeRow('note |｜'),
   failed(problem('OUTSIDE_ROW', 'open', 5, 'a line before the table header repeats the column separator')));
 fixture('prose with two pipes before header', beforeRow('note | two | end'), undefined,
   failed(problem('OUTSIDE_ROW', 'open', 5, 'a line before the table header repeats the column separator')));
+const delimiterBefore = (line) => problem('OUTSIDE_ROW', 'open', line, 'a line before the table header is a table delimiter row');
+fixture('table without outer pipes before header',
+  `Question | Status\n--- | ---\nShip? | open\n\n${HEADER}\n${SEPARATOR}\n`, undefined, failed(delimiterBefore(2)));
+fixture('aligned delimiter row with one pipe before header', beforeRow(':--- | ---:'), undefined, failed(delimiterBefore(5)));
+fixture('single-column delimiter row before header', beforeRow('Question |\n--- |'), undefined, failed(delimiterBefore(6)));
+fixture('prose with one pipe and dashes before header', beforeRow('A -- B | C'), undefined, clean());
+fixture('prose with a dash cell and a text cell before header', beforeRow('--- | text'), undefined, clean());
 fixture('indented row inside the table', withRows([`  ${openRow()}`]), undefined,
   failed(problem('ROW_FORMAT', 'open', 7, 'a row must start and end with |')));
 fixture('row with a leading dash', withRows([`- ${openRow()}`]), undefined,
@@ -613,6 +620,33 @@ checks.push(['review: same normalized and default paths rejected', () => {
     const result = run(args);
     assert.equal(result.status, 2);
     assert.match(result.stdout, /PENDING_ERROR SAME_INPUT /);
+  }
+}]);
+checks.push(['review: every repeated file option value must be readable', () => {
+  const open = path.join(tmp, 'repeat-open.md');
+  const closed = path.join(tmp, 'repeat-closed.md');
+  fs.writeFileSync(open, withRows([openRow()]));
+  fs.writeFileSync(closed, withRows([doneRow()]));
+  const unreadable = failed(problem('ARGS', 'args', 0, 'unreadable file'));
+  const absent = path.join(tmp, 'repeat-absent.md');
+  for (const args of [
+    ['--open', absent, '--open', open, '--closed', closed],
+    ['--open', '', '--open', open, '--closed', closed],
+    ['--open', open, '--closed', absent, '--closed', closed],
+    ['--open', open, '--closed', '', '--closed', closed],
+    ['--closed', absent, '--open', open, '--closed', closed],
+  ]) {
+    assert.deepEqual(run([...args, '--today', '2026-11-18']), unreadable, JSON.stringify(args));
+  }
+  const verbose = run(['--open', absent, '--open', open, '--closed', closed, '--verbose']);
+  assert.equal(verbose.status, 2);
+  assert.ok(verbose.stdout.includes('unreadable file: ' + JSON.stringify(absent)));
+  for (const args of [
+    ['--open', closed, '--open', open, '--closed', closed],
+    ['--open', open, '--closed', open, '--closed', closed],
+    ['--open', open, '--open', open, '--closed', closed, '--closed', closed],
+  ]) {
+    assert.deepEqual(run([...args, '--today', '2026-11-18']), basicPair, JSON.stringify(args));
   }
 }]);
 checks.push(['review: default file errors hide paths and verbose reveals them', () => {

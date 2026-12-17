@@ -25,7 +25,7 @@ Both files hold one Markdown table. After removing trailing whitespace from each
 | --- | --- | --- | --- | --- | --- | --- | --- |
 ```
 
-Before the header, a line whose first non-whitespace character is an ASCII pipe (`|`) must be the header. Other prose lines may contain at most one unescaped ASCII or fullwidth pipe (`｜`) in total per line. A pipe counts as escaped when a backslash immediately precedes it.
+Before the header, a line whose first non-whitespace character is an ASCII pipe (`|`) must be the header. Other prose lines may contain at most one unescaped ASCII or fullwidth pipe (`｜`) in total per line. A pipe counts as escaped when a backslash immediately precedes it. Because Markdown also accepts a table without outer pipes, a prose line before the header whose ASCII-pipe-separated cells all consist of hyphens with optional edge colons, such as `--- | ---` or `:--- |`, is a table delimiter row and is rejected as `OUTSIDE_ROW`.
 
 A line before the header that starts with three or more consecutive copies of the same character (backtick or tilde) after optional whitespace is rejected as `FENCE`. A quoted marker such as `> ~~~` is treated as prose there and follows the same pipe rule. After the separator, only consecutive table rows and trailing blank lines are allowed. Write a literal ASCII pipe inside a cell as `\|`.
 
@@ -89,7 +89,7 @@ node pending-answers-check.mjs --open path/to/pending-answers.md --closed path/t
 | `--verbose` | Include argument values, table values, detailed file errors and unexpected exception details, which may contain private paths. |
 | `--help`, `-h` | Print usage and exit 0. |
 
-When a value option is repeated, every value must be valid and the last value is used.
+When a value option is repeated, every value must be valid and the last value is used. An earlier `--open` or `--closed` value is valid when it names a file the checker can read; otherwise the run fails with `ARGS`.
 
 ### Output
 

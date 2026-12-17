@@ -52,6 +52,15 @@ function splitRow(line) {
   return line.slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
 }
 
+// GFM accepts a table without outer pipes, so its delimiter row is what marks a table
+// even when every line of it holds a single pipe.
+function isDelimiterRow(line) {
+  const text = line.trim();
+  if (!text.includes('|')) return false;
+  const inner = text.replace(/^\|/, '').replace(/\|$/, '');
+  return inner.split('|').every((cell) => /^:?-+:?$/.test(cell.trim()));
+}
+
 function cut(text, max) {
   const chars = Array.from(text);
   return chars.length > max ? `${chars.slice(0, max).join('')}...` : text;
@@ -109,6 +118,8 @@ function parseTable(input, kind) {
       if (!rowLike) {
         if (/(?<!\\)[|｜].*(?<!\\)[|｜]/su.test(line)) {
           add(lineNo, 'OUTSIDE_ROW', 'a line before the table header repeats the column separator');
+        } else if (isDelimiterRow(line)) {
+          add(lineNo, 'OUTSIDE_ROW', 'a line before the table header is a table delimiter row');
         }
         return;
       }
@@ -389,7 +400,9 @@ function parseArgs(argv) {
     staleDays: DEFAULT_STALE_DAYS,
     help: false,
     verbose: false,
+    replacedFiles: [],
   };
+  const seenFiles = new Set();
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') opts.help = true;
@@ -403,7 +416,10 @@ function parseArgs(argv) {
         opts.staleDays = Math.min(Number(value), Number.MAX_SAFE_INTEGER);
       } else {
         if (arg === '--today' && parseDay(value) === null) return { error: 'invalid date', input: value };
-        opts[arg.slice(2)] = value;
+        const key = arg.slice(2);
+        if ((arg === '--open' || arg === '--closed') && seenFiles.has(key)) opts.replacedFiles.push(opts[key]);
+        seenFiles.add(key);
+        opts[key] = value;
       }
       i += 1;
     } else return { error: arg.startsWith('-') ? 'unknown option' : 'extra positional argument', input: arg };
@@ -425,19 +441,25 @@ function sameInput(open, closed) {
   return normalize(open) === normalize(closed);
 }
 
+function argumentFailure(failure, argv) {
+  const detail = argv.includes('--verbose') ? `${failure.error}: ${JSON.stringify(failure.input)}` : failure.error;
+  console.log(errorLine('ARGS', 'args', 0, detail));
+  console.log(`PENDING_ANSWERS_CHECK ${UNKNOWN_SUMMARY} errors=1 exit=2`);
+  console.log('PENDING_OPEN_SUMMARY open=unknown');
+  return 2;
+}
+
 function main(argv) {
   const parsed = parseArgs(argv);
-  if (parsed.error) {
-    const detail = argv.includes('--verbose') ? `${parsed.error}: ${JSON.stringify(parsed.input)}` : parsed.error;
-    console.log(errorLine('ARGS', 'args', 0, detail));
-    console.log(`PENDING_ANSWERS_CHECK ${UNKNOWN_SUMMARY} errors=1 exit=2`);
-    console.log('PENDING_OPEN_SUMMARY open=unknown');
-    return 2;
-  }
+  if (parsed.error) return argumentFailure(parsed, argv);
   const { opts } = parsed;
   if (opts.help) {
     console.log(USAGE);
     return 0;
+  }
+  // A repeated file option uses its last value, but every earlier value must also be readable.
+  for (const file of opts.replacedFiles) {
+    if (!Buffer.isBuffer(readInput(file))) return argumentFailure({ error: 'unreadable file', input: file }, argv);
   }
   const out = [];
   if (sameInput(opts.open, opts.closed)) {
